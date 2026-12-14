@@ -1,0 +1,3 @@
+{{ .Chart.Name }} is deployed as release "{{ .Release.Name }}" (revision {{ .Release.Revision }}).
+Title: {{ .Values.config.title }} | image {{ .Values.image.repository }}:{{ .Values.image.tag }}
+Open it: kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "cats-vs-dogs.fullname" . }} 8081:{{ .Values.service.port }}
