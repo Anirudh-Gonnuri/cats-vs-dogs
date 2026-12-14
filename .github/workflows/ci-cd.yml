@@ -1,0 +1,83 @@
+# CI/CD for Cats vs Dogs: build -> test -> publish -> deploy, on every push to main.
+# Runs on a self-hosted runner (label "catsdogs") that has Docker (logged in to Docker Hub)
+# and kubectl access to the Kubernetes cluster, so no registry/cluster secrets live in GitHub.
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "k8s/**", ".github/workflows/ci-cd.yml"]
+  workflow_dispatch:
+
+concurrency:              # never run two deploys at once
+  group: deploy-catsdogs
+  cancel-in-progress: false
+
+env:
+  IMAGE: anirudh68/cats-vs-dogs
+  VERSION: 1.2.${{ github.run_number }}     # semantic version tag for this build
+  NAMESPACE: catsdogs
+
+jobs:
+  build:
+    runs-on: [self-hosted, linux, catsdogs]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: |
+          docker build --pull \
+            --build-arg APP_VERSION=$VERSION \
+            --label org.opencontainers.image.revision=$GITHUB_SHA \
+            -t $IMAGE:$VERSION -t $IMAGE:sha-${GITHUB_SHA::7} app
+          docker image ls $IMAGE
+
+  test:
+    needs: build
+    runs-on: [self-hosted, linux, catsdogs]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit / API tests
+        working-directory: app
+        run: python3 -m unittest -v test_app.py
+      - name: Container smoke test
+        run: |
+          CID=$(docker run -d -p 127.0.0.1::8080 $IMAGE:$VERSION)
+          trap 'docker rm -f $CID >/dev/null' EXIT
+          PORT=$(docker port $CID 8080 | head -1 | cut -d: -f2)
+          for i in $(seq 1 20); do curl -fs localhost:$PORT/healthz && break; sleep 1; done
+          INFO=$(curl -fs localhost:$PORT/api/info); echo "$INFO"
+          echo "$INFO" | grep -q "\"version\": \"$VERSION\"" || { echo "wrong version in image"; exit 1; }
+          curl -fs "localhost:$PORT/api/vote?option=cats" | grep -q '"cats": 1'
+          echo "smoke test passed"
+
+  publish:
+    needs: test
+    runs-on: [self-hosted, linux, catsdogs]
+    steps:
+      - name: Push image to Docker Hub
+        run: |
+          docker push $IMAGE:$VERSION
+          docker push $IMAGE:sha-${GITHUB_SHA::7}
+          echo "Published https://hub.docker.com/r/$IMAGE/tags ($VERSION, sha-${GITHUB_SHA::7})" >> $GITHUB_STEP_SUMMARY
+
+  deploy:
+    needs: publish
+    runs-on: [self-hosted, linux, catsdogs]
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "$HOME/.local/bin" >> $GITHUB_PATH      # kubectl lives here on the runner host
+      - name: Apply config and service
+        run: kubectl apply -f k8s/00-namespace.yaml -f k8s/01-configmap.yaml -f k8s/02-secret.yaml -f k8s/04-service.yaml
+      - name: Rolling update to the new image
+        run: |
+          kubectl -n $NAMESPACE set image deployment/cats-vs-dogs cats-vs-dogs=$IMAGE:$VERSION
+          kubectl -n $NAMESPACE annotate deployment/cats-vs-dogs kubernetes.io/change-cause="ci-cd run ${{ github.run_number }}: $VERSION (${GITHUB_SHA::7})" --overwrite
+          kubectl -n $NAMESPACE rollout status deployment/cats-vs-dogs --timeout=300s
+      - name: Verify the new version is live
+        run: |
+          kubectl -n $NAMESPACE get deploy,pods -o wide
+          for i in $(seq 1 10); do
+            V=$(curl -fs localhost:30080/api/info | python3 -c 'import sys,json;print(json.load(sys.stdin)["version"])')
+            echo "service answered version $V"; [ "$V" = "$VERSION" ] || exit 1
+          done
+          echo "Deployed $IMAGE:$VERSION to Kubernetes ($NAMESPACE)" >> $GITHUB_STEP_SUMMARY
