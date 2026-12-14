@@ -75,7 +75,13 @@ jobs:
           kubectl -n $NAMESPACE rollout status deployment/cats-vs-dogs --timeout=300s
       - name: Verify the new version is live
         run: |
-          kubectl -n $NAMESPACE get deploy,pods -o wide
+          # rollout status returns once new Pods are ready; old ones may still be draining (preStop).
+          # Wait until every Pod left runs the new image, then check through the Service.
+          for i in $(seq 1 30); do
+            IMAGES=$(kubectl -n $NAMESPACE get pods -l app=cats-vs-dogs -o jsonpath='{.items[*].spec.containers[0].image}' | tr ' ' '\n' | sort -u)
+            [ "$IMAGES" = "$IMAGE:$VERSION" ] && break; sleep 2
+          done
+          kubectl -n $NAMESPACE get deploy,pods -l app=cats-vs-dogs -o wide
           for i in $(seq 1 10); do
             V=$(curl -fs --retry 3 --retry-all-errors localhost:30080/api/info | python3 -c 'import sys,json;print(json.load(sys.stdin)["version"])')
             echo "service answered version $V"; [ "$V" = "$VERSION" ] || exit 1
