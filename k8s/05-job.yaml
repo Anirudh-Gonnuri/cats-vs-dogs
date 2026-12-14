@@ -1,0 +1,29 @@
+# One-time background task: seed the poll with a few starter votes through the Service,
+# then print the results. Runs once to completion.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed-votes
+  namespace: catsdogs
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: curlimages/curl:8.11.1
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              URL=http://cats-vs-dogs.catsdogs.svc.cluster.local
+              echo "Seeding starter votes into $URL"
+              for i in 1 2 3; do curl -fsS "$URL/api/vote?option=cats" >/dev/null; done
+              for i in 1 2; do curl -fsS "$URL/api/vote?option=dogs" >/dev/null; done
+              echo "Results:"; curl -fsS "$URL/api/results"; echo
+              echo "Seed job finished"
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }

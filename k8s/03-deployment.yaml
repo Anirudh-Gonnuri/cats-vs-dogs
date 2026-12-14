@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cats-vs-dogs
+  namespace: catsdogs
+  labels: { app: cats-vs-dogs }
+  annotations:
+    kubernetes.io/change-cause: "v1.0.0 initial release"
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1          # one extra Pod at a time during an update
+      maxUnavailable: 0    # never drop below the desired count: zero downtime
+  selector:
+    matchLabels: { app: cats-vs-dogs }
+  template:
+    metadata:
+      labels: { app: cats-vs-dogs }
+    spec:
+      containers:
+        - name: cats-vs-dogs
+          image: anirudh68/cats-vs-dogs:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            # Secret values exposed one key at a time; never baked into the image
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: catsdogs-db, key: DB_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: catsdogs-db, key: DB_PASSWORD } }
+          envFrom:
+            - configMapRef: { name: catsdogs-config }   # every ConfigMap key becomes an env var
+          volumeMounts:
+            - { name: db-secret, mountPath: /etc/catsdogs/db, readOnly: true }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8080 }
+            periodSeconds: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: db-secret           # the same Secret also mounted as read-only files
+          secret:
+            secretName: catsdogs-db
+            defaultMode: 0400

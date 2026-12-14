@@ -1,0 +1,12 @@
+# Non-sensitive settings, injected into the Pods as environment variables (envFrom).
+# Change a value here and restart the Deployment: no image rebuild needed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: catsdogs-config
+  namespace: catsdogs
+data:
+  TITLE: "Cats vs Dogs"
+  VOTE_OPTIONS: "cats:🐱:Cats,dogs:🐶:Dogs"
+  THEME_COLOR: "#ff5a5f"
+  LOG_LEVEL: "info"

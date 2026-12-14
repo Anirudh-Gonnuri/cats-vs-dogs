@@ -1,0 +1,34 @@
+# Scheduled maintenance: every 5 minutes, check the app is healthy, log the current
+# results, then reset the vote counters (data cleanup).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: votes-cleanup
+  namespace: catsdogs
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: cleanup
+              image: curlimages/curl:8.11.1
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -e
+                  URL=http://cats-vs-dogs.catsdogs.svc.cluster.local
+                  echo "$(date -u) maintenance run"
+                  curl -fsS "$URL/healthz"; echo
+                  echo "Results before cleanup:"; curl -fsS "$URL/api/results"; echo
+                  curl -fsS -X POST "$URL/api/reset" >/dev/null
+                  echo "Vote counters reset"
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 100m, memory: 64Mi }
