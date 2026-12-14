@@ -20,6 +20,7 @@ spec:
     metadata:
       labels: { app: cats-vs-dogs }
     spec:
+      terminationGracePeriodSeconds: 20
       containers:
         - name: cats-vs-dogs
           image: anirudh68/cats-vs-dogs:1.0.0
@@ -42,6 +43,10 @@ spec:
           readinessProbe:
             httpGet: { path: /readyz, port: 8080 }
             periodSeconds: 3
+          lifecycle:
+            preStop:            # keep serving while the Pod is removed from Service endpoints,
+              exec:             # then receive SIGTERM: no dropped requests during a rollout
+                command: ["sleep", "5"]
           livenessProbe:
             httpGet: { path: /healthz, port: 8080 }
             initialDelaySeconds: 5
