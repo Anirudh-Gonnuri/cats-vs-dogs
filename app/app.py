@@ -191,7 +191,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._send(200, INDEX_HTML, "text/html; charset=utf-8")
         elif path == "/api/info":
-            self._send(200, {"app": "z2h-showdown", "title": TITLE, "version": APP_VERSION,
+            self._send(200, {"app": "cats-vs-dogs", "title": TITLE, "version": APP_VERSION,
                              "hostname": HOSTNAME, "options": OPTIONS, "storage": STORE.kind,
                              "theme": THEME_COLOR, "uptime_seconds": int(time.time() - STARTED_AT)})
         elif path == "/api/results":
