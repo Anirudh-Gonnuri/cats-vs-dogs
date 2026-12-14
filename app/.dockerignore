@@ -1,0 +1,9 @@
+# Keep the build context small and secrets out of images.
+.git
+.env
+*.md
+__pycache__/
+*.pyc
+Dockerfile*
+.dockerignore
+test_*.py
