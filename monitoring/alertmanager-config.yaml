@@ -1,0 +1,25 @@
+# Alertmanager routing for the operations team. The Operator merges this into Alertmanager's
+# config and scopes it to alerts from the catsdogs namespace. Notifications are e-mailed to the
+# ops inbox (Mailpit, a test SMTP server running in the cluster), and again when resolved.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: catsdogs-ops
+  namespace: catsdogs
+spec:
+  route:
+    receiver: catsdogs-ops-email
+    matchers:
+      - { name: team, value: catsdogs-ops, matchType: "=" }
+    groupBy: [alertname]
+    groupWait: 10s
+    groupInterval: 1m
+    repeatInterval: 1h
+  receivers:
+    - name: catsdogs-ops-email
+      emailConfigs:
+        - to: catsdogs-ops@z2h.local
+          from: alertmanager@z2h.local
+          smarthost: mailpit.mail.svc.cluster.local:1025
+          requireTLS: false
+          sendResolved: true
